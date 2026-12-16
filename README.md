@@ -1,8 +1,15 @@
 # SimVLA — Simulation-Based Physical AI & Robotics
 
-\<p align="center">   \<strong>Building intelligent robotic manipulation through simulation, computer vision, and autonomous control.\</strong> \</p>
+<p align="center">
+  <strong>Building intelligent robotic manipulation through simulation, computer vision, and autonomous control.</strong>
+</p>
 
-\<p align="center">   \<img src="[https://img.shields.io/badge/Python-3.11-blue?logo=python](https://img.shields.io/badge/Python-3.11-blue?logo=python)" alt="Python"/>   \<img src="[https://img.shields.io/badge/PyBullet-3D%20Simulation-orange](https://img.shields.io/badge/PyBullet-3D%20Simulation-orange)" alt="PyBullet"/>   \<img src="[https://img.shields.io/badge/OpenCV-Computer%20Vision-green?logo=opencv](https://img.shields.io/badge/OpenCV-Computer%20Vision-green?logo=opencv)" alt="OpenCV"/>   \<img src="[https://img.shields.io/badge/Status-Phase%204%20Development-yellow](https://img.shields.io/badge/Status-Phase%204%20Development-yellow)" alt="Project Status"/> \</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11-blue?logo=python" alt="Python"/>
+  <img src="https://img.shields.io/badge/PyBullet-3D%20Simulation-orange" alt="PyBullet"/>
+  <img src="https://img.shields.io/badge/OpenCV-Computer%20Vision-green?logo=opencv" alt="OpenCV"/>
+  <img src="https://img.shields.io/badge/Status-Phase%204%20Development-yellow" alt="Project Status"/>
+</p>
 
 ## Overview
 
