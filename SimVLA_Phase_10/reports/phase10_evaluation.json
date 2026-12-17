@@ -1,0 +1,9 @@
+{
+  "total_runs": 1,
+  "successful_runs": 1,
+  "failed_runs": 0,
+  "total_steps": 2,
+  "completed_steps": 2,
+  "step_success_rate": 1.0,
+  "run_success_rate": 1.0
+}

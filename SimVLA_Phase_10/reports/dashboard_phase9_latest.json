@@ -1,0 +1,59 @@
+{
+  "phase": 9,
+  "success": true,
+  "completed_steps": 2,
+  "total_steps": 2,
+  "stopped_early": false,
+  "started_at": "2026-12-17T12:19:01.054614+00:00",
+  "finished_at": "2026-12-17T12:19:05.360922+00:00",
+  "results": [
+    {
+      "step_id": "task_1",
+      "status": "completed",
+      "success": true,
+      "message": "Controller and independent checkpoint succeeded: cube is within the configured container region",
+      "object_color": "red",
+      "destination_color": "blue",
+      "object_position_before": [
+        0.34999850797068904,
+        0.20000009179135778,
+        0.019988780578665266
+      ],
+      "object_position_after": [
+        0.6568189768522006,
+        -0.2856171854999923,
+        0.029989783250544744
+      ],
+      "destination_position_after": [
+        0.65,
+        -0.25,
+        0.0
+      ],
+      "recovery_action": "No retry performed; checkpoint confirms the requested final state."
+    },
+    {
+      "step_id": "task_2",
+      "status": "completed",
+      "success": true,
+      "message": "Controller and independent checkpoint succeeded: cube is within the configured container region",
+      "object_color": "green",
+      "destination_color": "red",
+      "object_position_before": [
+        0.4999984723881485,
+        0.08000006636276254,
+        0.019988753382168507
+      ],
+      "object_position_after": [
+        0.6597190164214201,
+        0.2714885016071723,
+        0.029989316742740278
+      ],
+      "destination_position_after": [
+        0.65,
+        0.25,
+        0.0
+      ],
+      "recovery_action": "No retry performed; checkpoint confirms the requested final state."
+    }
+  ]
+}
