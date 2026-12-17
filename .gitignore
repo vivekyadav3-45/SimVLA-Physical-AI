@@ -1,7 +1,41 @@
-.venv/
+
+# Python
 __pycache__/
-*.pyc
-.env
+*.py[cod]
+*.pyo
 .pytest_cache/
-node_modules/
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Database
 *.db
+*.sqlite
+*.sqlite3
+
+# Frontend
+node_modules/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.bak
+
