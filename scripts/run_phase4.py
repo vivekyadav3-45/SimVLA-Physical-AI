@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from simvla.config import SimConfig
-from simvla.perception.autonomous import VisionGuidedController
+from simvla.perception import VisionGuidedController
 from simvla.sim import SimulationEnvironment
 
 

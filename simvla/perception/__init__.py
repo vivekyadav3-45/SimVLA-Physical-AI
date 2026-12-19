@@ -1,3 +1,11 @@
-"""Phase 4 camera perception utilities."""
+"""Phase 4 perception and vision-guided manipulation."""
+
 from .vision import ColorObjectDetector, ObjectDetection
-__all__ = ["ColorObjectDetector", "ObjectDetection"]
+from .autonomous import AutonomousResult, VisionGuidedController
+
+__all__ = [
+    "ColorObjectDetector",
+    "ObjectDetection",
+    "AutonomousResult",
+    "VisionGuidedController",
+]

@@ -57,7 +57,7 @@ def test_find_color_selects_requested_body_not_largest_same_color(monkeypatch):
         body_id=6, surface_position=(0.2, 0.0, 0.1),
         center_position=(0.2, 0.0, 0.08),
     )
-    monkeypatch.setattr(detector, "detect", lambda frame: [container, cube])
+    monkeypatch.setattr(detector, "detect", lambda frame, allowed_body_ids=None: [d for d in [container, cube] if allowed_body_ids is None or d.body_id in allowed_body_ids])
 
     selected = detector.find_color(object(), "red", body_id=6)
     assert selected is cube

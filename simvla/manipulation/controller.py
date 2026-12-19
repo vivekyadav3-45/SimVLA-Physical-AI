@@ -12,6 +12,7 @@ from typing import Optional, Sequence
 import numpy as np
 
 from simvla.robot.arm import HOME_POSE, JointLimitError
+from simvla.advanced.obstacles import obstacle_boxes, plan_route
 
 
 class ManipulationError(RuntimeError):
@@ -96,54 +97,99 @@ class ManipulationController:
 
         checks = [("table", self.env.bodies["table"])]
         for name, body in self.env.bodies.items():
-            if name.endswith("_cube") or name.endswith("_container"):
+            if name.endswith("_cube") or name.endswith("_container") or name.startswith("obstacle_"):
                 if int(body) not in ignored_bodies:
                     checks.append((name, body))
         for name, body in checks:
             if c.getContactPoints(bodyA=self.arm.body_id, bodyB=body):
                 return name
+        if self._held_body is not None:
+            for name, body in self.env.bodies.items():
+                if name.startswith("obstacle_") and c.getContactPoints(bodyA=self._held_body, bodyB=body):
+                    return f"held cube with {name}"
         return None
 
-    
 
     def move_joints(
         self,
         target: Sequence[float],
         *,
         allowed_contact_body: Optional[int] = None,
+        joint_tolerance: float = 0.02,
+        max_steps_per_waypoint: int = 1200,
     ) -> MotionResult:
-        """Move the arm through interpolated joint targets with collision checks.
+        """Move through joint-space waypoints using feedback-controlled settling.
 
-        Joint targets are validated before any movement. The path is divided
-        into bounded waypoints; after each waypoint the simulation advances
-        and the robot is checked for unintended contact with the scene.
+        Each waypoint is allowed time to converge before the next one is sent.
+        This avoids commanding the entire trajectory faster than the simulated
+        Panda can physically follow it. Collision checks run during settling.
         """
-        # Validate before moving so invalid targets raise JointLimitError.
+        if joint_tolerance <= 0:
+            raise ValueError("joint_tolerance must be positive")
+        if max_steps_per_waypoint < 1:
+            raise ValueError("max_steps_per_waypoint must be >= 1")
+
         goal = self.arm.validate_joint_targets(target)
-        start = self.arm.get_joint_positions().astype(float)
+        start = np.asarray(self.arm.get_joint_positions(), dtype=float)
+        if start.shape != goal.shape:
+            raise ValueError(
+                f"joint state shape {start.shape} does not match target shape {goal.shape}"
+            )
+
+        self._last_collision = None
 
         for index in range(1, self.waypoint_count + 1):
             alpha = index / self.waypoint_count
             waypoint = start + alpha * (goal - start)
             self.arm.set_joint_targets(waypoint)
-            self.env.step(self.steps_per_waypoint)
 
-            collision = self._scene_collision(allowed_contact_body)
-            if collision is not None:
-                self._last_collision = collision
-                # Stop the commanded trajectory at the current safe controller
-                # state; do not teleport the robot back to its start pose.
-                current = tuple(float(v) for v in self.arm.ee_pose()[0])
+            settled = False
+            for _ in range(max_steps_per_waypoint):
+                self.env.step(1)
+
+                collision = self._scene_collision(allowed_contact_body)
+                if collision is not None:
+                    self._last_collision = collision
+                    # Hold the measured joint position instead of continuing
+                    # toward the colliding waypoint during later settling.
+                    self.arm.set_joint_targets(self.arm.get_joint_positions())
+                    current = tuple(float(v) for v in self.arm.ee_pose()[0])
+                    return MotionResult(False, f"collision with {collision}", current)
+
+                current_joints = np.asarray(self.arm.get_joint_positions(), dtype=float)
+                if current_joints.shape != waypoint.shape:
+                    current = tuple(float(v) for v in self.arm.ee_pose()[0])
+                    return MotionResult(
+                        False,
+                        "robot joint-state shape changed during motion",
+                        current,
+                    )
+
+                if float(np.max(np.abs(current_joints - waypoint))) <= joint_tolerance:
+                    settled = True
+                    break
+
+            if not settled:
+                current_joints = np.asarray(self.arm.get_joint_positions(), dtype=float)
+                self.arm.set_joint_targets(current_joints)
+                max_error = float(np.max(np.abs(current_joints - waypoint)))
+                position = tuple(float(v) for v in self.arm.ee_pose()[0])
                 return MotionResult(
                     False,
-                    f"collision with {collision}",
-                    current,
+                    f"joint motion timed out at waypoint {index}/{self.waypoint_count}; "
+                    f"maximum joint error={max_error:.4f} rad",
+                    position,
                 )
 
-        reached = self.arm.wait_for_arm(max_steps=2400)
         position = tuple(float(v) for v in self.arm.ee_pose()[0])
-        if not reached:
-            return MotionResult(False, "joint motion timed out", position)
+        final_joints = np.asarray(self.arm.get_joint_positions(), dtype=float)
+        final_error = float(np.max(np.abs(final_joints - goal)))
+        if final_error > joint_tolerance:
+            return MotionResult(
+                False,
+                f"joint motion did not settle; maximum joint error={final_error:.4f} rad",
+                position,
+            )
 
         return MotionResult(True, "joint motion completed", position)
 
@@ -151,6 +197,26 @@ class ManipulationController:
                 orientation: Optional[Sequence[float]] = None,
                 allowed_contact_body: Optional[int] = None) -> MotionResult:
         """Solve IK then execute a smooth, bounded joint-space trajectory."""
+        boxes = obstacle_boxes(self.env)
+        if not boxes:
+            return self._move_to_direct(position, orientation, allowed_contact_body)
+        start = tuple(float(v) for v in self.arm.ee_pose()[0])
+        route = plan_route(start, position, boxes)
+        event = {"start": start, "target": list(position), "waypoints": route,
+                 "detour": route is not None and len(route) > 1,
+                 "success": False}
+        if hasattr(self.env, "motion_routes"):
+            self.env.motion_routes.append(event)
+        if route is None:
+            return MotionResult(False, "No conservative route around obstacle", start)
+        for waypoint in route:
+            result = self._move_to_direct(waypoint, orientation, allowed_contact_body)
+            if not result.success:
+                return result
+        event["success"] = True
+        return result
+
+    def _move_to_direct(self, position, orientation, allowed_contact_body):
         q = self.solve_ik(position, orientation)
         result = self.move_joints(q, allowed_contact_body=allowed_contact_body)
         if result.success:

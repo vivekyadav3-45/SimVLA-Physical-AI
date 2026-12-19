@@ -1,4 +1,5 @@
 """Camera-based color detection and depth unprojection for Phase 4."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -32,7 +33,9 @@ class ColorObjectDetector:
 
     def __init__(self, min_area: int = 35, cube_half_height: float = 0.02):
         if min_area < 1 or cube_half_height <= 0:
-            raise ValueError("min_area must be positive and cube_half_height must be positive")
+            raise ValueError(
+                "min_area must be positive and cube_half_height must be positive"
+            )
         self.min_area = int(min_area)
         self.cube_half_height = float(cube_half_height)
 
@@ -52,12 +55,14 @@ class ColorObjectDetector:
         # PyBullet returns OpenGL matrices in column-major order.
         view = np.asarray(frame.view_matrix, dtype=float).reshape((4, 4), order="F")
         proj = np.asarray(frame.proj_matrix, dtype=float).reshape((4, 4), order="F")
-        world_h = np.linalg.inv(view @ proj) @ clip
+        world_h = np.linalg.inv(proj @ view) @ clip
         if abs(world_h[3]) < 1e-9:
             raise ValueError("invalid camera unprojection (homogeneous w is zero)")
         return world_h[:3] / world_h[3]
 
-    def detect(self, frame) -> list[ObjectDetection]:
+    def detect(
+        self, frame, allowed_body_ids: Optional[set[int]] = None
+    ) -> list[ObjectDetection]:
         rgb = np.asarray(frame.rgb)
         if rgb.ndim != 3 or rgb.shape[2] != 3:
             raise ValueError("frame.rgb must have shape (height, width, 3)")
@@ -67,11 +72,15 @@ class ColorObjectDetector:
         for color, ranges in self._RANGES.items():
             mask = np.zeros(hsv.shape[:2], dtype=np.uint8)
             for lower, upper in ranges:
-                mask |= cv2.inRange(hsv, np.array(lower, np.uint8), np.array(upper, np.uint8))
+                mask |= cv2.inRange(
+                    hsv, np.array(lower, np.uint8), np.array(upper, np.uint8)
+                )
             kernel = np.ones((3, 3), np.uint8)
             mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
             mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
-            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            contours, _ = cv2.findContours(
+                mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+            )
 
             for contour in contours:
                 area = float(cv2.contourArea(contour))
@@ -84,43 +93,67 @@ class ColorObjectDetector:
                 u = int(round(moments["m10"] / moments["m00"]))
                 v = int(round(moments["m01"] / moments["m00"]))
 
-                # Use the median depth of the detected region, excluding background.
-                region_mask = mask[y:y+h, x:x+w] > 0
-                depth_region = np.asarray(frame.depth_buffer)[y:y+h, x:x+w]
-                values = depth_region[region_mask]
-                values = values[np.isfinite(values) & (values < 0.99999)]
-                if values.size == 0:
+                # Resolve the contour to one physical body using segmentation.
+                # PyBullet stores bodyUniqueId in the low 24 bits; -1 is background.
+                region_mask = mask[y : y + h, x : x + w] > 0
+                seg_region = np.asarray(frame.segmentation)[y : y + h, x : x + w]
+                valid_seg = region_mask & (seg_region >= 0)
+                if not np.any(valid_seg):
                     continue
-                depth = float(np.median(values))
-                surface = self._unproject(u, v, depth, frame)
+                body_ids = seg_region[valid_seg] & ((1 << 24) - 1)
+                ids, counts = np.unique(body_ids, return_counts=True)
+                body_id = int(ids[int(np.argmax(counts))])
+                if allowed_body_ids is not None and body_id not in allowed_body_ids:
+                    continue
 
-                # Segmentation encodes the body unique ID in its low 24 bits.
-                seg_region = np.asarray(frame.segmentation)[y:y+h, x:x+w]
-                seg_values = seg_region[region_mask]
-                seg_values = seg_values[seg_values >= 0]
-                body_id = None
-                if seg_values.size:
-                    ids, counts = np.unique(seg_values & ((1 << 24) - 1), return_counts=True)
-                    body_id = int(ids[int(np.argmax(counts))])
+                # Restrict depth samples to pixels belonging to this body. For a
+                # cube, the highest visible surface samples are its top face;
+                # side pixels otherwise bias the reconstructed centre downward.
+                body_mask = valid_seg & ((seg_region & ((1 << 24) - 1)) == body_id)
+                depth_region = np.asarray(frame.depth_buffer)[y : y + h, x : x + w]
+                ys, xs = np.where(body_mask)
+                points = []
+                for py, px in zip(
+                    ys[:: max(1, len(ys) // 250)], xs[:: max(1, len(xs) // 250)]
+                ):
+                    d = float(depth_region[py, px])
+                    if np.isfinite(d) and d < 0.99999:
+                        points.append(
+                            self._unproject(x + int(px), y + int(py), d, frame)
+                        )
+                if not points:
+                    continue
+                points = np.asarray(points, dtype=float)
+                top_z = float(np.percentile(points[:, 2], 90))
+                top_points = points[points[:, 2] >= top_z - 0.003]
+                surface = np.median(top_points, axis=0)
 
                 center = surface.copy()
                 center[2] -= self.cube_half_height
-                detections.append(ObjectDetection(
-                    color=color, pixel=(u, v), bbox=(x, y, w, h), area=area,
-                    body_id=body_id,
-                    surface_position=tuple(float(a) for a in surface),
-                    center_position=tuple(float(a) for a in center),
-                ))
+                detections.append(
+                    ObjectDetection(
+                        color=color,
+                        pixel=(u, v),
+                        bbox=(x, y, w, h),
+                        area=area,
+                        body_id=body_id,
+                        surface_position=tuple(float(a) for a in surface),
+                        center_position=tuple(float(a) for a in center),
+                    )
+                )
         return sorted(detections, key=lambda item: item.area, reverse=True)
 
-    def find_color(self, frame, color: str, body_id: Optional[int] = None) -> Optional[ObjectDetection]:
+    def find_color(
+        self, frame, color: str, body_id: Optional[int] = None
+    ) -> Optional[ObjectDetection]:
         """Find a color, optionally requiring an exact PyBullet body ID.
 
         A scene can contain multiple objects with the same color (for example,
         a red cube and a red container). When body_id is supplied, segmentation
         is used to select the requested object rather than the largest contour.
         """
-        matches = [d for d in self.detect(frame) if d.color == color]
-        if body_id is not None:
-            matches = [d for d in matches if d.body_id == int(body_id)]
+        allowed = {int(body_id)} if body_id is not None else None
+        matches = [
+            d for d in self.detect(frame, allowed_body_ids=allowed) if d.color == color
+        ]
         return max(matches, key=lambda item: item.area) if matches else None

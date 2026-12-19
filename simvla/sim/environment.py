@@ -12,6 +12,7 @@ from pybullet_utils import bullet_client
 
 from simvla.config import SimConfig
 from simvla.robot import RobotArm
+from simvla.scene_layout import CUBE_SPAWNS, CONTAINER_SPAWNS, make_scene_layout
 
 log = logging.getLogger(__name__)
 
@@ -20,21 +21,11 @@ CUBE_HALF = 0.02           # 4 cm cubes
 CUBE_MASS = 0.05
 ROBOT_BASE_POSITION = (0.0, 0.0, 0.0)   # arm is bolted to the table at the origin
 
-CUBE_SPAWNS: dict[str, tuple[float, float]] = {
-    "red": (0.35, 0.20),
-    "blue": (0.35, -0.20),
-    "green": (0.50, 0.08),
-    "yellow": (0.50, -0.08),
-}
 CUBE_RGBA = {
     "red": (0.9, 0.1, 0.1, 1.0),
     "blue": (0.1, 0.2, 0.9, 1.0),
     "green": (0.1, 0.8, 0.2, 1.0),
     "yellow": (0.95, 0.85, 0.1, 1.0),
-}
-CONTAINER_SPAWNS: dict[str, tuple[float, float]] = {
-    "red": (0.65, 0.25),
-    "blue": (0.65, -0.25),
 }
 CONTAINER_RGBA = {
     "red": (0.6, 0.1, 0.1, 1.0),
@@ -59,6 +50,12 @@ class SimulationEnvironment:
     CAMERA_EYE = (0.45, 0.0, 0.9)
     CAMERA_TARGET = (0.45, 0.0, 0.0)
     CAMERA_UP = (0.0, 1.0, 0.0)
+    CAMERA_ALTERNATES = {
+        "positive_y": (0.45, 0.42, 0.90),
+        "negative_y": (0.45, -0.42, 0.90),
+        "front": (0.85, 0.0, 0.90),
+        "rear": (0.05, 0.0, 0.90),
+    }
     CAMERA_FOV = 60.0
     CAMERA_NEAR = 0.05
     CAMERA_FAR = 2.0
@@ -68,6 +65,7 @@ class SimulationEnvironment:
         self._client: Optional[bullet_client.BulletClient] = None
         self.bodies: dict[str, int] = {}
         self.arm: Optional[RobotArm] = None
+        self.scene_layout = make_scene_layout()
 
     # ---- lifecycle -------------------------------------------------
     def connect(self) -> None:
@@ -96,20 +94,30 @@ class SimulationEnvironment:
         return self._client
 
     # ---- world building -------------------------------------------
-    def reset(self) -> None:
+    def reset(self, *, randomize_cubes: bool = False, seed: Optional[int] = None, obstacle: bool = False) -> None:
+        # Generate and validate the layout before destroying the previous scene.
+        layout = make_scene_layout(randomized=randomize_cubes, seed=seed)
         c = self.client
         c.resetSimulation()
         c.setGravity(0, 0, -9.81)
         c.setTimeStep(self.config.time_step)
         self.bodies = {}
+        self.motion_routes = []
         self._build_floor_and_table()
-        for color, (x, y) in CUBE_SPAWNS.items():
+        for color, (x, y) in layout.cube_positions.items():
             self.bodies[f"{color}_cube"] = self._spawn_cube(color, x, y)
         for color, (x, y) in CONTAINER_SPAWNS.items():
             self.bodies[f"{color}_container"] = self._spawn_container(color, x, y)
+        if obstacle:
+            half = [.025, .035, .085]
+            col = c.createCollisionShape(p.GEOM_BOX, halfExtents=half)
+            vis = c.createVisualShape(p.GEOM_BOX, halfExtents=half, rgbaColor=(.85, .52, .12, 1))
+            self.bodies["obstacle_barrier"] = c.createMultiBody(
+                0, col, vis, basePosition=[.60, 0, half[2]])
         self.arm = RobotArm(c, self.step, base_position=ROBOT_BASE_POSITION)
         self.bodies["robot"] = self.arm.body_id
         self.step(self.config.settle_steps)
+        self.scene_layout = layout
 
     def _build_floor_and_table(self) -> None:
         c = self.client
@@ -170,9 +178,15 @@ class SimulationEnvironment:
         return tuple(pos)
 
     # ---- camera ----------------------------------------------------
-    def capture(self) -> CameraFrame:
+    def capture(self, *, view: str = "primary") -> CameraFrame:
         c, cfg = self.client, self.config
-        view = c.computeViewMatrix(self.CAMERA_EYE, self.CAMERA_TARGET, self.CAMERA_UP)
+        if view == "primary":
+            eye = self.CAMERA_EYE
+        elif view in self.CAMERA_ALTERNATES:
+            eye = self.CAMERA_ALTERNATES[view]
+        else:
+            raise ValueError(f"Unknown camera view: {view}")
+        view = c.computeViewMatrix(eye, self.CAMERA_TARGET, self.CAMERA_UP)
         proj = c.computeProjectionMatrixFOV(
             self.CAMERA_FOV, cfg.camera_width / cfg.camera_height,
             self.CAMERA_NEAR, self.CAMERA_FAR)
