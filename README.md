@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![Robotics](https://img.shields.io/badge/Robotics-PyBullet-orange.svg)](https://pybullet.org/)
 [![Simulation](https://img.shields.io/badge/Robot-Franka%20Panda-green.svg)](https://www.franka.de/)
-[![Project](https://img.shields.io/badge/Project-10%20Phases-success.svg)]()
+[![Project](https://img.shields.io/badge/Project-30%20Phases-success.svg)]()
 
 ---
 
